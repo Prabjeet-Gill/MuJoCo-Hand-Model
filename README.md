@@ -9,7 +9,7 @@ The hand picks up a **red cube**, a **blue ball** and a **yellow star** from ran
 ![status](https://img.shields.io/badge/status-data%20collection-yellow)
 
 <p align="center">
-  <img src="docs/viewer.webp" alt="The hand in the MuJoCo viewer, carrying the blue ball toward the lanes, with the yellow star and red cube on the table" width="800">
+  <img src="images/mujoco%20environment.png" alt="The hand in the MuJoCo viewer, carrying the blue ball toward the lanes, with the yellow star and red cube on the table" width="800">
   <br>
   <em>The scripted expert carrying the blue ball to its lane (<code>python scripted_policy.py --view</code>)</em>
 </p>
@@ -152,8 +152,8 @@ An episode lasts about 25 s, which is roughly 640 steps at 25 fps.
 .
 ├── .vscode/
 │   └── launch.json          # VS Code run configurations
-├── docs/
-│   └── viewer.webp          # README screenshot
+├── images/
+│   └── mujoco environment.png  # README screenshot
 └── hand_sort/
     ├── hand_sort.xml        # MuJoCo scene: hand on a 4-DoF base, 3 objects, 3 lanes, 2 cameras
     ├── hand_sort_env.py     # Environment: reset(), step(action), observations, success check
