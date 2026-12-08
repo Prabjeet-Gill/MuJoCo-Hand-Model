@@ -25,6 +25,7 @@ The hand picks up a **red cube**, a **blue ball** and a **yellow star** from ran
 | Scripted expert policy | ✅ Done (92–98% success) |
 | Demo recorder (ACT HDF5 format) | ✅ Done |
 | Episode replay / inspection | ✅ Done |
+| Demonstration dataset (50 episodes) | ✅ Recorded ([details](hand_sort/data/hand_sort/README.md)) |
 | ACT training | ⏳ Next |
 | Evaluating ACT in the environment | ⏳ Planned |
 | Friction-only grasping (no adhesion) | ⏳ Planned |
@@ -160,6 +161,8 @@ An episode lasts about 25 s, which is roughly 640 steps at 25 fps.
     ├── scripted_policy.py   # Scripted expert + headless test / viewer CLI
     ├── record_demos.py      # Records successful expert episodes to HDF5
     ├── replay_episode.py    # Replays an episode in the viewer, or shows its camera frames
+    ├── summarize_demos.py   # Turns a recorded dataset into markdown tables (RESULTS.md)
+    ├── data/hand_sort/      # Dataset README + RESULTS.md (the 3.4 GB of .hdf5 files are git-ignored)
     └── README.md            # Detailed notes and tuning knobs
 ```
 
@@ -191,7 +194,7 @@ The first version of the expert sorted all three objects in only 26% of episodes
 
 ## Roadmap
 
-- [ ] Record the full demonstration dataset (50+ episodes)
+- [x] Record the full demonstration dataset (50 episodes, 91% expert success while recording)
 - [ ] Train ACT, via LeRobot (`lerobot-train --policy.type=act`) or a standalone PyTorch implementation
 - [ ] Evaluate the trained policy back in `HandSortEnv`
 - [ ] Replace adhesion with a pure friction grasp (`--no-adhesion`)
