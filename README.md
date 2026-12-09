@@ -6,7 +6,8 @@ The hand picks up a **red cube**, a **blue ball** and a **yellow star** from ran
 
 ![python](https://img.shields.io/badge/python-3.10-blue)
 ![mujoco](https://img.shields.io/badge/sim-MuJoCo-orange)
-![status](https://img.shields.io/badge/status-data%20collection-yellow)
+![pytorch](https://img.shields.io/badge/policy-ACT%20(PyTorch)-red)
+![status](https://img.shields.io/badge/ACT-45%25%20success-yellow)
 
 <p align="center">
   <img src="images/mujoco%20environment.png" alt="The hand in the MuJoCo viewer, carrying the blue ball toward the lanes, with the yellow star and red cube on the table" width="800">
@@ -26,8 +27,9 @@ The hand picks up a **red cube**, a **blue ball** and a **yellow star** from ran
 | Demo recorder (ACT HDF5 format) | ✅ Done |
 | Episode replay / inspection | ✅ Done |
 | Demonstration dataset (50 episodes) | ✅ Recorded ([details](hand_sort/data/hand_sort/README.md)) |
-| ACT training | ⏳ Next |
-| Evaluating ACT in the environment | ⏳ Planned |
+| ACT training (CPU, frozen ResNet18) | ✅ Done |
+| Evaluating ACT in the environment | ✅ 45% full success on unseen layouts ([results](#act-results)) |
+| Improving ACT toward expert level | ⏳ Next |
 | Friction-only grasping (no adhesion) | ⏳ Planned |
 
 ### Scripted expert reliability
@@ -40,6 +42,20 @@ The hand picks up a **red cube**, a **blue ball** and a **yellow star** from ran
 | 50–99 | **49 / 50** | 50 | 49 | 50 |
 
 Failed episodes are discarded when recording, so the dataset contains only successful demonstrations.
+
+### ACT results
+
+ACT trained on 45 scripted demonstrations (5 held out for validation) on a laptop CPU, then run in `HandSortEnv` from camera images and robot state only. Evaluated on 20 object layouts never seen in training (seeds 1000–1019), 750-step horizon, temporal ensembling.
+
+| Model | Image features | Training steps | Val L1 | All three sorted | Red cube | Blue ball | Yellow star | Median reach error |
+|---|---|---|---|---|---|---|---|---|
+| ACT, layer4 | 6×8 per camera | 4,000 | 0.074 | 4/20 (20%) | 10/20 | 7/20 | 5/20 | 5.4 cm |
+| **ACT, layer3** | 12×16 overhead, 6×8 hand | 16,000 (best of 20,000) | **0.048** | **9/20 (45%)** | **13/20** | **17/20** | **12/20** | **2.8 cm** |
+| Scripted expert (reference) | true object poses | – | – | 92–98% | | | | |
+
+*Reach error: distance from the grasp point to the nearest object at the moment the hand closes (18 grasps on seeds 1000–1004).*
+
+The first model used ResNet18's final feature map, where each cell covers about 10 cm of table. It had learned the whole motion sequence, including retrying a missed grasp, but kept closing the hand several centimetres from the object. Switching to the higher-resolution layer3 map halved the reach error and more than doubled the success rate. (The layer4 run was stopped early, so part of the gap is also extra training.)
 
 ---
 
@@ -57,7 +73,18 @@ Failed episodes are discarded when recording, so the dataset contains only succe
 1. **The environment** (`hand_sort_env.py`) wraps the MuJoCo scene. Each reset spawns the three objects at random, well-separated positions with random yaw.
 2. **The scripted expert** (`scripted_policy.py`) reads each object's true position and plans *reach → lower → grasp → lift → carry → lower → release → retreat*. Objects are always handled in the same order: cube, ball, star.
 3. **The recorder** (`record_demos.py`) runs the expert, records camera images, robot state and actions, and saves the successful episodes.
-4. **ACT** learns to imitate the expert from images alone. It never sees object positions.
+4. **ACT** learns to imitate the expert from the two camera images and the 5-number robot state. It never sees object positions.
+
+### ACT on a CPU
+
+The ACT implementation (`act_model.py`) follows the original paper with changes so it trains on a laptop CPU in about 4 hours:
+
+- **Frozen backbone, cached features.** ResNet18 (ImageNet weights) is not fine-tuned. Its layer3 feature maps are computed once for the whole dataset (`act_features.py`), so training only runs the transformer.
+- **Resolution where it matters.** The overhead camera keeps the full 12×16 layer3 map, since the objects are only ~10 px wide there. The hand camera is pooled to 6×8.
+- **Smaller model.** 4.1 M parameters: d_model 192, 3 encoder and 3 decoder layers, 50-step action chunks (2 s), CVAE latent of 32, KL weight 10.
+- **Faster dropout.** PyTorch's CPU dropout sampling took two thirds of the forward pass, so it is replaced by a cheaper mask and dropped inside the feed-forward and attention blocks.
+
+At test time the CVAE latent is zero and overlapping chunk predictions are blended with ACT's temporal ensembling.
 
 ### Action and observation spaces
 
@@ -87,6 +114,8 @@ Pass `--no-adhesion` to any script to turn it off.
 
 ```bash
 pip install mujoco numpy h5py matplotlib
+# for ACT
+pip install torch torchvision
 ```
 
 On macOS, launch anything that opens the viewer with `mjpython` instead of `python`.
@@ -114,6 +143,24 @@ python replay_episode.py data/quick_test/episode_0.hdf5 --images
 # Record the real dataset (-> data/hand_sort/)
 python record_demos.py --episodes 50
 ```
+
+### Train and evaluate ACT
+
+```bash
+# 1. Cache ResNet18 layer3 features for every frame (~30 min, ~6 GB)
+python act_features.py
+
+# 2. Train (~4 h on a 4-thread CPU) -> checkpoints/act/{best,last}.pt
+python train_act.py --steps 20000 --threads 4
+
+# 3. Success rate on 20 unseen layouts -> checkpoints/act/eval_best.md
+python eval_act.py --episodes 20
+
+# Watch the trained policy
+python eval_act.py --view
+```
+
+`train_act.py --resume` continues from `last.pt`.
 
 ### VS Code
 
@@ -162,7 +209,12 @@ An episode lasts about 25 s, which is roughly 640 steps at 25 fps.
     ├── record_demos.py      # Records successful expert episodes to HDF5
     ├── replay_episode.py    # Replays an episode in the viewer, or shows its camera frames
     ├── summarize_demos.py   # Turns a recorded dataset into markdown tables (RESULTS.md)
-    ├── data/hand_sort/      # Dataset README + RESULTS.md (the 3.4 GB of .hdf5 files are git-ignored)
+    ├── act_model.py         # ACT: frozen ResNet18 backbone, CVAE, transformer, normaliser
+    ├── act_features.py      # Caches backbone features for the whole dataset
+    ├── train_act.py         # Trains ACT on the cached features
+    ├── eval_act.py          # Runs a checkpoint in HandSortEnv and writes a results table
+    ├── checkpoints/         # Training logs and eval tables (.pt files are git-ignored)
+    ├── data/hand_sort/      # Dataset README + RESULTS.md (.hdf5 files and feature caches are git-ignored)
     └── README.md            # Detailed notes and tuning knobs
 ```
 
@@ -195,7 +247,8 @@ The first version of the expert sorted all three objects in only 26% of episodes
 ## Roadmap
 
 - [x] Record the full demonstration dataset (50 episodes, 91% expert success while recording)
-- [ ] Train ACT, via LeRobot (`lerobot-train --policy.type=act`) or a standalone PyTorch implementation
-- [ ] Evaluate the trained policy back in `HandSortEnv`
+- [x] Train ACT (standalone PyTorch, CPU, frozen ResNet18 layer3 features)
+- [x] Evaluate the trained policy back in `HandSortEnv` (45% full success on unseen layouts)
+- [ ] Close the gap to the expert: more demonstrations, fine-tuning the backbone on a GPU, or a longer horizon for retries
 - [ ] Replace adhesion with a pure friction grasp (`--no-adhesion`)
 - [ ] Fix the remaining edge cases: cubes stopping just short of the lane edge, and a star knocked out of place before its turn
