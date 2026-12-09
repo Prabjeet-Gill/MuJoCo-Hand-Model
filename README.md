@@ -86,6 +86,8 @@ The ACT implementation (`act_model.py`) follows the original paper with changes 
 
 At test time the CVAE latent is zero and overlapping chunk predictions are blended with ACT's temporal ensembling.
 
+For a step-by-step explanation of the model, the training loop and the results, see **[How ACT is trained](hand_sort/ACT_README.md)**.
+
 ### Action and observation spaces
 
 | | Shape | Contents |
@@ -209,6 +211,7 @@ An episode lasts about 25 s, which is roughly 640 steps at 25 fps.
     ├── record_demos.py      # Records successful expert episodes to HDF5
     ├── replay_episode.py    # Replays an episode in the viewer, or shows its camera frames
     ├── summarize_demos.py   # Turns a recorded dataset into markdown tables (RESULTS.md)
+    ├── ACT_README.md        # How ACT is trained, explained step by step
     ├── act_model.py         # ACT: frozen ResNet18 backbone, CVAE, transformer, normaliser
     ├── act_features.py      # Caches backbone features for the whole dataset
     ├── train_act.py         # Trains ACT on the cached features
