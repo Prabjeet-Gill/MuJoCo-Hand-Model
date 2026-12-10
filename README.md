@@ -7,7 +7,7 @@ The hand picks up a **red cube**, a **blue ball** and a **yellow star** from ran
 ![python](https://img.shields.io/badge/python-3.10-blue)
 ![mujoco](https://img.shields.io/badge/sim-MuJoCo-orange)
 ![pytorch](https://img.shields.io/badge/policy-ACT%20(PyTorch)-red)
-![status](https://img.shields.io/badge/ACT-45%25%20success-yellow)
+![status](https://img.shields.io/badge/ACT-79%25%20success-yellowgreen)
 
 <p align="center">
   <img src="images/mujoco%20environment.png" alt="The hand in the MuJoCo viewer, carrying the blue ball toward the lanes, with the yellow star and red cube on the table" width="800">
@@ -26,9 +26,9 @@ The hand picks up a **red cube**, a **blue ball** and a **yellow star** from ran
 | Scripted expert policy | ✅ Done (92–98% success) |
 | Demo recorder (ACT HDF5 format) | ✅ Done |
 | Episode replay / inspection | ✅ Done |
-| Demonstration dataset (50 episodes) | ✅ Recorded ([details](hand_sort/data/hand_sort/README.md)) |
-| ACT training (CPU, frozen ResNet18) | ✅ Done |
-| Evaluating ACT in the environment | ✅ 45% full success on unseen layouts ([results](#act-results)) |
+| Demonstration dataset (150 episodes) | ✅ Recorded ([details](hand_sort/data/hand_sort/README.md)) |
+| ACT training (CPU, frozen ResNet18, optional layer3 fine-tune) | ✅ Done |
+| Evaluating ACT in the environment | ✅ 79% full success on 70 unseen layouts ([results](#act-results)) |
 | Improving ACT toward expert level | ⏳ Next |
 | Friction-only grasping (no adhesion) | ⏳ Planned |
 
@@ -45,17 +45,32 @@ Failed episodes are discarded when recording, so the dataset contains only succe
 
 ### ACT results
 
-ACT trained on 45 scripted demonstrations (5 held out for validation) on a laptop CPU, then run in `HandSortEnv` from camera images and robot state only. Evaluated on 20 object layouts never seen in training (seeds 1000–1019), 750-step horizon, temporal ensembling.
+ACT trained on scripted demonstrations on a laptop CPU, then run in `HandSortEnv` from camera images and robot state only. Evaluated on 20 object layouts never seen in training (seeds 1000–1019), 750-step horizon, temporal ensembling.
 
-| Model | Image features | Training steps | Val L1 | All three sorted | Red cube | Blue ball | Yellow star | Median reach error |
+| Model | Demos (train / val) | Image features | Training steps | All three sorted | Red cube | Blue ball | Yellow star | Median reach error |
 |---|---|---|---|---|---|---|---|---|
-| ACT, layer4 | 6×8 per camera | 4,000 | 0.074 | 4/20 (20%) | 10/20 | 7/20 | 5/20 | 5.4 cm |
-| **ACT, layer3** | 12×16 overhead, 6×8 hand | 16,000 (best of 20,000) | **0.048** | **9/20 (45%)** | **13/20** | **17/20** | **12/20** | **2.8 cm** |
-| Scripted expert (reference) | true object poses | – | – | 92–98% | | | | |
+| ACT, layer4 | 45 / 5 | 6×8 per camera | 4,000 | 4/20 (20%) | 10/20 | 7/20 | 5/20 | 5.4 cm |
+| ACT, layer3 | 45 / 5 | 12×16 overhead, 6×8 hand | 16,000 | 9/20 (45%) | 13/20 | 17/20 | 12/20 | 2.8 cm |
+| **ACT, layer3 + crop** | **140 / 10** | 12×16 overhead (cropped to the work area), 6×8 hand | 28,000 | **14/20 (70%)** | **15/20** | **19/20** | **17/20** | **1.1 cm** |
+| ACT, layer3 + crop, overhead layer3 fine-tuned | 140 / 10 | as above, overhead layer3 trained | +9,000 (from the row above) | 14/20 (70%) | 16/20 | 17/20 | 19/20 | 0.9 cm |
+| Scripted expert (reference) | – | true object poses | – | 92–98% | | | | |
 
-*Reach error: distance from the grasp point to the nearest object at the moment the hand closes (18 grasps on seeds 1000–1004).*
+*Reach error: distance from the grasp point to the nearest object at the moment the hand closes (15–18 grasps on seeds 1000–1004).*
 
-The first model used ResNet18's final feature map, where each cell covers about 10 cm of table. It had learned the whole motion sequence, including retrying a missed grasp, but kept closing the hand several centimetres from the object. Switching to the higher-resolution layer3 map halved the reach error and more than doubled the success rate. (The layer4 run was stopped early, so part of the gap is also extra training.)
+Each step targeted the main failure of the one before:
+
+1. **layer4 → layer3.** The first model used ResNet18's final feature map, where each cell covers about 10 cm of table. It had learned the whole motion sequence, including retrying a missed grasp, but kept closing the hand several centimetres from the object. The higher-resolution layer3 map halved the reach error. (The layer4 run was stopped early, so part of that gap is also training time.)
+2. **3× the data + crop.** 100 more demonstrations, and the overhead image cropped to the spawn area and lanes, so each feature cell covers ~4 cm instead of ~6 cm. Reach error fell to about 1 cm and the success rate went from 45% to 70%. Both changes were made together, so the gain can't be split between them.
+3. **Fine-tuned layer3.** Starting from the 70% model, ResNet18's layer3 was trained for the overhead camera (from cached layer2 features, on the CPU). Validation loss fell 15% and the mean reach error went from 2.0 cm to 1.2 cm, but full success stayed at 14/20. The two models fail on mostly different seeds, so 20 seeds are too few to separate them.
+
+**On 70 seeds** (the 20 above plus 1020–1069), the fine-tuned model sorts all three objects in **55/70 (79%)** against 50/70 (71%). It wins on 15 of the 25 seeds where the two disagree (sign test p ≈ 0.42), so the gain is likely but not yet established. Most of it is the yellow star, picked last: 66/70 against 58/70.
+
+| Model | All 70 seeds | Red cube | Blue ball | Yellow star |
+|---|---|---|---|---|
+| layer3 + crop | 50/70 (71%) | 56/70 | 67/70 | 58/70 |
+| **+ overhead layer3 fine-tuned** | **55/70 (79%)** | **61/70** | 65/70 | **66/70** |
+
+The red cube is still the most common failure (9 of 70 seeds for the fine-tuned model).
 
 ---
 
@@ -77,10 +92,10 @@ The first model used ResNet18's final feature map, where each cell covers about 
 
 ### ACT on a CPU
 
-The ACT implementation (`act_model.py`) follows the original paper with changes so it trains on a laptop CPU in about 4 hours:
+The ACT implementation (`act_model.py`) follows the original paper with changes so it trains on a laptop CPU (about 5 hours for 30,000 steps on 150 episodes):
 
-- **Frozen backbone, cached features.** ResNet18 (ImageNet weights) is not fine-tuned. Its layer3 feature maps are computed once for the whole dataset (`act_features.py`), so training only runs the transformer.
-- **Resolution where it matters.** The overhead camera keeps the full 12×16 layer3 map, since the objects are only ~10 px wide there. The hand camera is pooled to 6×8.
+- **Frozen backbone, cached features.** ResNet18 (ImageNet weights) is not fine-tuned. Its layer3 feature maps are computed once for the whole dataset (`act_features.py`), so training only runs the transformer. An optional second stage (`act_features.py --finetune-top`, `train_act.py --init`) caches the overhead camera at layer2 instead and trains layer3 on top; see [ACT_README.md](hand_sort/ACT_README.md).
+- **Resolution where it matters.** The overhead image is cropped to the work area and keeps the full 12×16 layer3 map, since the objects are only ~10 px wide there. The hand camera is pooled to 6×8.
 - **Smaller model.** 4.1 M parameters: d_model 192, 3 encoder and 3 decoder layers, 50-step action chunks (2 s), CVAE latent of 32, KL weight 10.
 - **Faster dropout.** PyTorch's CPU dropout sampling took two thirds of the forward pass, so it is replaced by a cheaper mask and dropped inside the feed-forward and attention blocks.
 
@@ -142,18 +157,19 @@ python scripted_policy.py --test 50
 python record_demos.py --episodes 3 --out data/quick_test
 python replay_episode.py data/quick_test/episode_0.hdf5 --images
 
-# Record the real dataset (-> data/hand_sort/)
+# Record the real dataset (-> data/hand_sort/): 50 episodes, then 100 more on new seeds
 python record_demos.py --episodes 50
+python record_demos.py --episodes 100 --seed 55 --start-index 50
 ```
 
 ### Train and evaluate ACT
 
 ```bash
-# 1. Cache ResNet18 layer3 features for every frame (~30 min, ~6 GB)
+# 1. Cache ResNet18 layer3 features for every frame (150 episodes: ~75 min, ~12 GB)
 python act_features.py
 
-# 2. Train (~4 h on a 4-thread CPU) -> checkpoints/act/{best,last}.pt
-python train_act.py --steps 20000 --threads 4
+# 2. Train (~5 h on a 4-thread CPU) -> checkpoints/act/{best,last}.pt
+python train_act.py --steps 30000 --threads 4
 
 # 3. Success rate on 20 unseen layouts -> checkpoints/act/eval_best.md
 python eval_act.py --episodes 20
@@ -249,9 +265,12 @@ The first version of the expert sorted all three objects in only 26% of episodes
 
 ## Roadmap
 
-- [x] Record the full demonstration dataset (50 episodes, 91% expert success while recording)
+- [x] Record the full demonstration dataset (150 episodes, 93% expert success while recording)
 - [x] Train ACT (standalone PyTorch, CPU, frozen ResNet18 layer3 features)
-- [x] Evaluate the trained policy back in `HandSortEnv` (45% full success on unseen layouts)
-- [ ] Close the gap to the expert: more demonstrations, fine-tuning the backbone on a GPU, or a longer horizon for retries
+- [x] Evaluate the trained policy back in `HandSortEnv` (70% full success on unseen layouts)
+- [x] More demonstrations and a cropped overhead view (45% → 70%)
+- [x] Fine-tune ResNet18's layer3 on CPU from cached layer2 features (reach error 2.0 → 1.2 cm mean, success unchanged at 70%)
+- [x] Evaluate on 70 seeds (fine-tuned 79% vs 71%; not yet statistically significant)
+- [ ] Close the rest of the gap to the expert: recovery demonstrations, or a longer horizon for retries
 - [ ] Replace adhesion with a pure friction grasp (`--no-adhesion`)
 - [ ] Fix the remaining edge cases: cubes stopping just short of the lane edge, and a star knocked out of place before its turn
